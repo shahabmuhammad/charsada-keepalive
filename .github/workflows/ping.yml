@@ -1,0 +1,44 @@
+# Keeps the Charsadda Chappal backend (Render free tier) awake by calling its
+# health endpoint every 10 minutes. Keep this repo PUBLIC: Actions minutes are
+# free and unlimited for public repos (a private repo would use ~4,400
+# minutes/month, over the 2,000 free).
+#
+# GitHub disables scheduled workflows in repos with no commits for 60 days, so
+# the "keepalive" job commits a timestamp once a month to keep this running.
+name: Keep backend awake
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # ping
+    - cron: "0 3 1 * *"      # monthly keepalive commit
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ping:
+    if: github.event.schedule != '0 3 1 * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping /api/health
+        run: |
+          for i in 1 2 3; do
+            if curl -fsS --max-time 60 https://charsada-chappal.onrender.com/api/health; then exit 0; fi
+            sleep 10
+          done
+          echo "Backend did not answer after 3 attempts" && exit 1
+
+  keepalive:
+    if: github.event.schedule == '0 3 1 * *'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Commit timestamp
+        run: |
+          date -u +"%Y-%m-%dT%H:%M:%SZ" > last-keepalive.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add last-keepalive.txt
+          git commit -m "keepalive" && git push
